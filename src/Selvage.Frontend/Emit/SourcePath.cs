@@ -54,7 +54,7 @@ namespace Selvage.Frontend.Emit
                     case null:
                     case IEmptyOperation _:
                     case ILocalFunctionOperation _:
-                    case IExpressionStatementOperation { Operation: IInvocationOperation { TargetMethod: { ContainingType: { Name: "Spec" } } } }:
+                    case IExpressionStatementOperation { Operation: IInvocationOperation clause } when AttributeContracts.IsSpec(clause.TargetMethod):
                         break;
                     case IBlockOperation block:
                         rest = Rest.Before(block.Operations, rest);

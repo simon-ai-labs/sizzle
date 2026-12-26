@@ -313,7 +313,7 @@ namespace Selvage.Frontend.Binding
                 var symbol = model.GetDeclaredSymbol(member, cancellationToken);
                 if (!(symbol is IMethodSymbol method && IsVerified(method)))
                 {
-                    report(Diagnostic.Create(SelDiagnostics.OrphanedClause, call.GetLocation(), CalledName(call),
+                    report(Diagnostic.Create(SelDiagnostics.OrphanedClause, call.GetLocation(), CalledName(model, call),
                         symbol?.Name ?? "this place"));
                 }
             }
@@ -324,15 +324,18 @@ namespace Selvage.Frontend.Binding
             foreach (var call in Calls(model, root, name => name == "Old" || name == "SameValues" || name == "SameValuesInAnyOrder").Where(c => !clauses.Value.Any(s => s.Contains(c.Span))))
             {
                 report(Diagnostic.Create(SelDiagnostics.IncompleteRule, call.GetLocation(), model.GetEnclosingSymbol(call.SpanStart, cancellationToken)?.Name ?? "?",
-                    CalledName(call) != "Old"
-                        ? "Spec." + CalledName(call) + " belongs in Spec.Requires or Spec.Ensures"
+                    CalledName(model, call) != "Old"
+                        ? "Spec." + CalledName(model, call) + " belongs in Spec.Requires or Spec.Ensures"
                         : "Spec.Old belongs in Spec.Ensures; here it is an ordinary call that returns the present value"));
             }
         }
 
-        private static string CalledName(InvocationExpressionSyntax call)
-            => call.Expression is MemberAccessExpressionSyntax access ? access.Name.Identifier.ValueText
-                : (call.Expression as SimpleNameSyntax)?.Identifier.ValueText ?? "";
+        /// <summary>The name written at the call; <c>null</c> where none can be read, for example in <c>((Spec.Ensures))(...)</c>.</summary>
+        private static string? WrittenName(InvocationExpressionSyntax call)
+            => call.Expression is MemberAccessExpressionSyntax access ? access.Name.Identifier.ValueText : (call.Expression as SimpleNameSyntax)?.Identifier.ValueText;
+
+        /// <summary>The name of the method behind one of the <see cref="Calls"/>, however the call is written.</summary>
+        internal static string CalledName(SemanticModel model, InvocationExpressionSyntax call) => Called(model, call)!.Name;
 
         /// <summary>The called method. An argument that does not compile leaves only a candidate; the call is a clause nevertheless.</summary>
         private static IMethodSymbol? Called(SemanticModel model, InvocationExpressionSyntax call)
@@ -340,6 +343,10 @@ namespace Selvage.Frontend.Binding
             var info = model.GetSymbolInfo(call);
             return (info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) as IMethodSymbol;
         }
+
+        /// <summary>Whether the method is one of <c>Selvage.Spec</c>, and not of another class of that name.</summary>
+        internal static bool IsSpec(IMethodSymbol method)
+            => method.ContainingType?.Name == "Spec" && method.ContainingNamespace?.ToDisplayString() == "Selvage" && method.ContainingAssembly?.Name == Contracts;
 
         private static bool IsClauseName(string name) => name == "Requires" || name == "Ensures" || name == "Throws" || name == "State" || name == "Step" || LoopTranslator.IsLoopClause(name);
 
@@ -370,15 +377,16 @@ namespace Selvage.Frontend.Binding
         public static IEnumerable<InvocationExpressionSyntax> SpecCalls(SemanticModel model, SyntaxNode method) => Calls(model, method, IsClauseName);
 
         /// <summary>Those of them that are the contract. The clauses at loops only help the proof.</summary>
-        public static IEnumerable<InvocationExpressionSyntax> ContractCalls(SemanticModel model, SyntaxNode method) => SpecCalls(model, method).Where(c => !LoopTranslator.IsLoopClause(CalledName(c)));
+        public static IEnumerable<InvocationExpressionSyntax> ContractCalls(SemanticModel model, SyntaxNode method) => SpecCalls(model, method).Where(c => !LoopTranslator.IsLoopClause(CalledName(model, c)));
 
         private static IEnumerable<InvocationExpressionSyntax> Calls(SemanticModel model, SyntaxNode method, Func<string, bool> named)
         {
             foreach (var call in method.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
-                // The name is only a cheap filter before the semantic model is asked; the symbol decides.
-                if (named(CalledName(call)) && Called(model, call) is { } target && target.ContainingType?.Name == "Spec"
-                    && target.ContainingNamespace?.ToDisplayString() == "Selvage" && target.ContainingAssembly?.Name == Contracts)
+                // The name is only a cheap filter before the semantic model is asked; the symbol decides. A call without a
+                // readable name is asked about as well: the compiler leaves out a clause however it is written, so one that
+                // is not seen here would be gone from the rule and from the DLL without a word.
+                if ((!(WrittenName(call) is { } written) || named(written)) && Called(model, call) is { } target && IsSpec(target) && named(target.Name))
                 {
                     yield return call;
                 }
@@ -480,14 +488,14 @@ namespace Selvage.Frontend.Binding
             string? resultName = null;
             var throws = false;
             var written = SpecCalls(model, syntax).ToList();
-            var calls = written.Where(c => !LoopTranslator.IsLoopClause(CalledName(c))).ToList();
+            var calls = written.Where(c => !LoopTranslator.IsLoopClause(CalledName(model, c))).ToList();
             // The text of a clause is copied for a rule on values alone, and the names of BigInteger would be lost on the way.
-            objects |= calls.Exists(c => CalledName(c) == "Throws" || (transition is null && model.GetOperation(c)?.DescendantsAndSelf().Any(o => ContractBinder.IsBigInteger(o.Type)) == true));
+            objects |= calls.Exists(c => CalledName(model, c) == "Throws" || (transition is null && model.GetOperation(c)?.DescendantsAndSelf().Any(o => ContractBinder.IsBigInteger(o.Type)) == true));
             var contractBlock = ContractBlock(model, syntax);
             var misplaced = calls.Where(c => !contractBlock.Contains(c)).ToList();
             foreach (var call in misplaced)
             {
-                report(Diagnostic.Create(SelDiagnostics.MisplacedClause, call.GetLocation(), method.Name, CalledName(call), "the method body; here it would silently hold for every call"));
+                report(Diagnostic.Create(SelDiagnostics.MisplacedClause, call.GetLocation(), method.Name, CalledName(model, call), "the method body; here it would silently hold for every call"));
             }
 
             if (misplaced.Count > 0)
@@ -505,7 +513,7 @@ namespace Selvage.Frontend.Binding
 
             foreach (var call in calls)
             {
-                var name = CalledName(call);
+                var name = CalledName(model, call);
                 var argument = call.ArgumentList.Arguments[0].Expression;
 
                 if (name == "State" || name == "Step")

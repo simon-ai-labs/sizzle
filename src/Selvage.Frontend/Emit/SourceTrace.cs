@@ -81,7 +81,7 @@ namespace Selvage.Frontend.Emit
             var trace = new SourceTrace(compilation, method, block);
             foreach (var call in block.Operations.OfType<IExpressionStatementOperation>().Select(s => s.Operation).OfType<IInvocationOperation>())
             {
-                if (call.TargetMethod.ContainingType?.Name != "Spec" || call.TargetMethod.ContainingNamespace?.ToDisplayString() != "Selvage" || call.Arguments.Length != 1)
+                if (!AttributeContracts.IsSpec(call.TargetMethod) || call.Arguments.Length != 1)
                 {
                     continue;
                 }
@@ -441,7 +441,7 @@ namespace Selvage.Frontend.Emit
                         break;
                     case IEmptyOperation _:
                     case ILocalFunctionOperation _:
-                    case IExpressionStatementOperation { Operation: IInvocationOperation { TargetMethod: { ContainingType: { Name: "Spec" } } } }:
+                    case IExpressionStatementOperation { Operation: IInvocationOperation clause } when AttributeContracts.IsSpec(clause.TargetMethod):
                         break;
                     case IExpressionStatementOperation { Operation: IAssignmentOperation or IIncrementOrDecrementOperation } change:
                         Evaluate(change.Operation, environment, depth);

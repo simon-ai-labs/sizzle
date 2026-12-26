@@ -700,8 +700,7 @@ namespace Selvage.Frontend.Binding
         private static bool IsOld(IInvocationOperation call) => IsMarker(call, "Old");
 
         private static bool IsMarker(IInvocationOperation call, string name)
-            => call.TargetMethod.Name == name && call.TargetMethod.ContainingType is { Name: "Spec" } type
-                && type.ContainingNamespace?.ToDisplayString() == "Selvage" && type.ContainingAssembly?.Name == "Selvage.Contracts";
+            => call.TargetMethod.Name == name && AttributeContracts.IsSpec(call.TargetMethod);
 
         private T? Old<T>(IInvocationOperation call, System.Func<T?> read)
             where T : class

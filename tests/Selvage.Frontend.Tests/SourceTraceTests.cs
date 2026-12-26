@@ -271,6 +271,23 @@ public sealed class SourceTraceTests
         At(Trace(Source, "Tens", "AskStored").Leaves([one], true), Source, "return 20;");
     }
 
+    /// <summary>Only the clauses of Selvage do nothing. What another class named Spec does counts, on the trace and on the paths.</summary>
+    [TestMethod]
+    public void OwnClassNamedSpecIsNotTakenForTheClauses()
+    {
+        const string Source = """
+            namespace Other { public static class Spec { public static void Requires(Coin c) { c.Count = 7; } } }
+            public sealed class Coin { public int Count; }
+            public static class Coins { public static int M(Coin c) { Other.Spec.Requires(c); if (c.Count == 7) { return 1; } return 2; } }
+            """;
+        var trace = Trace(Source, "Coins", "M");
+        var one = new IrObject(1, "Coin") { Fields = { [new("Coin", "Count")] = IrValue.Of(3L) } };
+        At(trace.Leaves([one], true), Source, "return 1;");
+
+        var target = ContractBinder.TargetOf(TestSources.Method(TestSources.Compile(Source), "Coins", "M"))!;
+        Assert.IsEmpty(trace.Paths(new IrRule("I01", target, null, IrExpr.Bool(true), [])).Branches(), "The value of the field after the call is not known.");
+    }
+
     /// <summary>For a class without a value the operator still runs, and its result decides.</summary>
     [TestMethod]
     [DataRow("public static implicit operator int?(Money? m) => 7;", "(int?)m", null, DisplayName = "user-defined conversion of null")]

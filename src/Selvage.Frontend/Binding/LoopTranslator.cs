@@ -38,6 +38,7 @@ namespace Selvage.Frontend.Binding
                 .OfType<StatementSyntax>().Where(s => s is ForStatementSyntax || s is WhileStatementSyntax || s is DoStatementSyntax || s is CommonForEachStatementSyntax).ToList();
             var clauses = loops.ToDictionary(l => l, l => Leading(l).Where(calls.Contains).ToList());
             var complete = true;
+            string Name(InvocationExpressionSyntax call) => AttributeContracts.CalledName(model, call);
             void Refuse(Location at, string why)
             {
                 report(Diagnostic.Create(SelDiagnostics.IncompleteRule, at, method.Name, why));
@@ -103,8 +104,6 @@ namespace Selvage.Frontend.Binding
 
             return complete ? read : null;
         }
-
-        private static string Name(InvocationExpressionSyntax call) => ((MemberAccessExpressionSyntax?)(call.Expression as MemberAccessExpressionSyntax))?.Name.Identifier.ValueText ?? ((SimpleNameSyntax)call.Expression).Identifier.ValueText;
 
         /// <summary>The calls that are the first statements of the body.</summary>
         private static IEnumerable<InvocationExpressionSyntax> Leading(StatementSyntax loop)
